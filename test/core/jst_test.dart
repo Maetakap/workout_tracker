@@ -21,19 +21,31 @@ void main() {
 
   group('parseServerDate', () {
     test('旧形式（UTC 00:00）は同じ暦日として読める', () {
-      expect(parseServerDate('2026-11-13T00:00:00+00:00'), DateTime(2026, 11, 13));
+      expect(
+        parseServerDate('2026-11-13T00:00:00+00:00'),
+        DateTime(2026, 11, 13),
+      );
     });
 
     test('新形式（JST 00:00 = 前日 UTC 15:00）は同じ暦日として読める', () {
-      expect(parseServerDate('2026-11-12T15:00:00+00:00'), DateTime(2026, 11, 13));
+      expect(
+        parseServerDate('2026-11-12T15:00:00+00:00'),
+        DateTime(2026, 11, 13),
+      );
     });
 
     test('+09:00 のオフセット付きでも同じ暦日として読める', () {
-      expect(parseServerDate('2026-11-13T00:00:00+09:00'), DateTime(2026, 11, 13));
+      expect(
+        parseServerDate('2026-11-13T00:00:00+09:00'),
+        DateTime(2026, 11, 13),
+      );
     });
 
     test('Z 付きでも同じ暦日として読める', () {
-      expect(parseServerDate('2026-11-13T00:00:00.000Z'), DateTime(2026, 11, 13));
+      expect(
+        parseServerDate('2026-11-13T00:00:00.000Z'),
+        DateTime(2026, 11, 13),
+      );
     });
 
     test('時刻は 00:00 に正規化される', () {
@@ -76,6 +88,20 @@ void main() {
       ]) {
         expect(parseServerDate(toServerDate(d)), d);
       }
+    });
+  });
+
+  group('toJstIso', () {
+    test('JSTのオフセット付き文字列になる（ゼロ埋め・秒まで）', () {
+      expect(
+        toJstIso(DateTime(2026, 1, 5, 3, 4, 5)),
+        '2026-01-05T03:04:05+09:00',
+      );
+    });
+
+    test('読み取りと整合する（JST壁時計 → 文字列 → 同じ値）', () {
+      final d = DateTime(2026, 11, 13, 15, 30, 45);
+      expect(parseServerTimestamp(toJstIso(d)), d);
     });
   });
 
