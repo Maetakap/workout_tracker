@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../data/providers.dart';
+import '../export/export_notifier.dart';
 import '../shared/confirm_dialog.dart';
 import '../shared/one_rm_provider.dart';
 import '../shared/swipeable_list_item.dart';
@@ -18,7 +21,11 @@ class WorkoutListScreen extends ConsumerWidget {
     final sessions = state.filteredSessions;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('記録一覧')),
+      appBar: AppBar(
+        title: const Text('記録一覧'),
+        // Webは Supabase の取得件数に上限があり欠落するため、Android専用にしている
+        actions: [if (!kIsWeb) const _ExportButton()],
+      ),
       body: Column(
         children: [
           Padding(
@@ -227,5 +234,40 @@ class _StarDisplay extends StatelessWidget {
         );
       }),
     );
+  }
+}
+
+class _ExportButton extends ConsumerWidget {
+  const _ExportButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isExporting = ref.watch(exportProvider).isLoading;
+    return IconButton(
+      tooltip: 'データをエクスポート',
+      onPressed: isExporting ? null : () => _export(context, ref),
+      icon: isExporting
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.file_download_outlined),
+    );
+  }
+
+  Future<void> _export(BuildContext context, WidgetRef ref) async {
+    final result = await ref.read(exportProvider.notifier).exportAll();
+    if (!context.mounted) return;
+    final message = switch (result.status) {
+      ExportStatus.saved => 'ダウンロードフォルダに保存しました\n${result.fileName}',
+      ExportStatus.noData => 'エクスポートするデータがありません',
+      ExportStatus.failed => 'エクスポートに失敗しました',
+      ExportStatus.inProgress => null,
+    };
+    if (message == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 }

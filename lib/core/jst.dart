@@ -51,11 +51,19 @@ DateTime parseServerTimestamp(String iso) => toJst(DateTime.parse(iso));
 /// JSTの暦日を、サーバーへ送る文字列（JST 00:00・オフセット付き）に変換する。
 ///
 /// [date] は year / month / day がJSTの暦日を表す値であること。
-String toServerDate(DateTime date) {
-  final y = date.year.toString().padLeft(4, '0');
-  final m = date.month.toString().padLeft(2, '0');
-  final d = date.day.toString().padLeft(2, '0');
-  return '$y-$m-${d}T00:00:00+09:00';
+String toServerDate(DateTime date) =>
+    toJstIso(DateTime(date.year, date.month, date.day));
+
+/// JSTの壁時計の [DateTime] を、オフセット付き文字列（+09:00・秒まで）に変換する。
+///
+/// [jstWallClock] は year / month / day / hour などがJSTの日時を表す値であること。
+String toJstIso(DateTime jstWallClock) {
+  String two(int v) => v.toString().padLeft(2, '0');
+  final y = jstWallClock.year.toString().padLeft(4, '0');
+  final date = '$y-${two(jstWallClock.month)}-${two(jstWallClock.day)}';
+  final time =
+      '${two(jstWallClock.hour)}:${two(jstWallClock.minute)}:${two(jstWallClock.second)}';
+  return '${date}T$time+09:00';
 }
 
 /// 現在時刻を、サーバーへ送る文字列（UTC・Z付き）で返す。
