@@ -34,12 +34,6 @@ class FakePostgrest {
       'https://example.supabase.co',
       'test-anon-key',
       httpClient: MockClient(_handle),
-      // 保存先（asyncStorage）を渡さずにセッション保存を有効にすると、
-      // SupabaseClient の生成時に例外になる（アプリでは Supabase.initialize が渡す）
-      authOptions: const AuthClientOptions(
-        persistSession: false,
-        autoRefreshToken: false,
-      ),
     );
   }
 
