@@ -51,7 +51,16 @@ class FakePostgrest {
       request.body,
     );
     requests.add(recorded);
-    return _responder(recorded);
+    final response = _responder(recorded);
+    // MockClient は、ハンドラーが返した Response の request をそのまま引き継ぐ。
+    // postgrest は response.request! を参照するため、ここで必ず付ける。
+    return http.Response.bytes(
+      response.bodyBytes,
+      response.statusCode,
+      request: request,
+      headers: response.headers,
+      reasonPhrase: response.reasonPhrase,
+    );
   }
 
   Future<void> dispose() => client.dispose();
