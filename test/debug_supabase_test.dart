@@ -31,44 +31,59 @@ SupabaseClient _make() => SupabaseClient(
   httpClient: MockClient((req) async => _respond(req)),
 );
 
-void repeat(String name, int times, Future<void> Function() body) {
-  for (var i = 0; i < times; i++) {
-    test('$name #$i', body);
+/// 例外の内容をGitHub Actionsの注釈（::error::）として出力する
+Future<void> dbg(String label, Future<void> Function() body) async {
+  try {
+    await body();
+  } catch (e, st) {
+    var msg =
+        '$label ${e.runtimeType}: $e | '
+        '${st.toString().split("\n").take(8).join(" // ")}';
+    msg = msg
+        .replaceAll('%', '%25')
+        .replaceAll('\r', '')
+        .replaceAll('\n', ' // ');
+    if (msg.length > 2400) msg = msg.substring(0, 2400);
+    // ignore: avoid_print
+    print('::error title=dbg::$msg');
+    rethrow;
   }
 }
 
 void main() {
-  // 失敗件数 = 失敗した段階の重みの合計（A=1, B=2, C=4, D=8, E=16, F=32）
-  repeat('A 生成のみ', 1, () async {
-    _make();
+  test('G MockClient単体', () async {
+    await dbg('G', () async {
+      final c = MockClient((req) async => _respond(req));
+      final r = await c.get(Uri.parse('https://example.supabase.co/rest/v1/t'));
+      expect(r.statusCode, 200);
+    });
   });
-  repeat('B 生成+dispose', 2, () async {
-    final c = _make();
-    await c.dispose();
+  test('A 生成のみ', () async {
+    await dbg('A', () async {
+      _make();
+    });
   });
-  repeat('C select', 4, () async {
-    final c = _make();
-    final rows = await c.from('t').select();
-    expect(rows, [
-      {'a': 1},
-    ]);
+  test('C select', () async {
+    await dbg('C', () async {
+      final c = _make();
+      final rows = await c.from('t').select();
+      expect(rows, [
+        {'a': 1},
+      ]);
+    });
   });
-  repeat('D select+dispose', 8, () async {
-    final c = _make();
-    final rows = await c.from('t').select();
-    expect(rows, [
-      {'a': 1},
-    ]);
-    await c.dispose();
+  test('E insert.select.single', () async {
+    await dbg('E', () async {
+      final c = _make();
+      final row = await c.from('t').insert({'x': 1}).select('a').single();
+      expect(row['a'], 1);
+    });
   });
-  repeat('E insert.select.single', 16, () async {
-    final c = _make();
-    final row = await c.from('t').insert({'x': 1}).select('a').single();
-    expect(row['a'], 1);
-  });
-  repeat('F rpc', 32, () async {
-    final c = _make();
-    final r = await c.rpc('f', params: {'p': 1});
-    expect(r, 42);
+  test('F rpc', () async {
+    await dbg('F', () async {
+      final c = _make();
+      final r = await c.rpc('f', params: {'p': 1});
+      expect(r, 42);
+    });
   });
 }
