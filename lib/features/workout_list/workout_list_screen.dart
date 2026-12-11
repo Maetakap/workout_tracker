@@ -1,12 +1,17 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../data/providers.dart';
+import '../export/export_data.dart';
 import '../export/export_notifier.dart';
+import '../import/file_picker_service.dart';
+import '../import/import_notifier.dart';
+import '../import/import_parser.dart';
+import '../import/import_summary.dart';
 import '../shared/confirm_dialog.dart';
 import '../shared/one_rm_provider.dart';
+import '../shared/platform_provider.dart';
 import '../shared/swipeable_list_item.dart';
 import '../shared/workout_math.dart';
 import 'workout_list_notifier.dart';
@@ -19,12 +24,13 @@ class WorkoutListScreen extends ConsumerWidget {
     final state = ref.watch(workoutListProvider);
     final notifier = ref.read(workoutListProvider.notifier);
     final sessions = state.filteredSessions;
+    final isWeb = ref.watch(isWebPlatformProvider);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('記録一覧'),
-        // Webは Supabase の取得件数に上限があり欠落するため、Android専用にしている
-        actions: [if (!kIsWeb) const _ExportButton()],
+        // Web: エクスポートは取得件数に上限があり欠落するため出さず、インポートだけ出す
+        actions: [if (isWeb) const _ImportButton() else const _ExportButton()],
       ),
       body: Column(
         children: [
@@ -269,5 +275,73 @@ class _ExportButton extends ConsumerWidget {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+  }
+}
+
+class _ImportButton extends ConsumerWidget {
+  const _ImportButton();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isImporting = ref.watch(importProvider).isLoading;
+    return IconButton(
+      tooltip: 'データをインポート',
+      onPressed: isImporting ? null : () => _import(context, ref),
+      icon: isImporting
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.upload_file_outlined),
+    );
+  }
+
+  /// ファイル選択 → 読み込みと検証 → 確認ダイアログ → 取り込み
+  Future<void> _import(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    void show(String message) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+    }
+
+    final PickedFile? picked;
+    try {
+      picked = await ref.read(filePickerServiceProvider).pickJsonFile();
+    } catch (e, st) {
+      debugPrint('File pick failed: $e\n$st');
+      show('ファイルを開けませんでした');
+      return;
+    }
+    if (picked == null) return;
+
+    final ExportData data;
+    try {
+      data = parseExportJson(picked.content);
+    } on ExportFormatException catch (e) {
+      show('読み込めないファイルです: ${e.message}');
+      return;
+    }
+
+    if (!context.mounted) return;
+    final confirmed = await showConfirmDialog(
+      context,
+      title: 'データを置き換えますか？',
+      content: buildImportConfirmMessage(data, fileName: picked.name),
+      confirmLabel: '置き換える',
+    );
+    if (!confirmed || !context.mounted) return;
+
+    final result = await ref.read(importProvider.notifier).importData(data);
+    final message = switch (result.status) {
+      ImportStatus.imported =>
+        'インポートしました\n'
+            '種目 ${result.counts?.exercises}件 / 記録 ${result.counts?.sessions}件 / '
+            'セット ${result.counts?.sets}件',
+      ImportStatus.failed => 'インポートに失敗しました。通信状況を確認して、もう一度お試しください',
+      ImportStatus.inProgress => null,
+    };
+    if (message != null) show(message);
   }
 }
