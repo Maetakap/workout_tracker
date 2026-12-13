@@ -6,14 +6,37 @@ import '../../data/database/app_database.dart';
 /// エクスポートJSONのフォーマットバージョン。スキーマを変えたら上げる。
 const int exportFormatVersion = 1;
 
-/// 3テーブルの全データを、インポート用の1つのJSON文字列にまとめる。
+/// エクスポートJSONの内容。書き出しと読み込み（インポート）で同じ型を使う。
+class ExportData {
+  const ExportData({
+    required this.exportedAt,
+    required this.exercises,
+    required this.sessions,
+    required this.sets,
+  });
+
+  final DateTime exportedAt;
+  final List<ExerciseMaster> exercises;
+  final List<WorkoutSession> sessions;
+  final List<WorkoutSet> sets;
+
+  /// JSONにする前のMap（[buildExportMap] と同じ形式）
+  Map<String, dynamic> toMap() => buildExportMap(
+    exercises: exercises,
+    sessions: sessions,
+    sets: sets,
+    exportedAt: exportedAt,
+  );
+}
+
+/// 3テーブルの全データを、エクスポートJSONと同じ形式のMapにまとめる。
 ///
-/// - 日時はすべてJST（+09:00）のオフセット付き文字列で書き出す。
+/// - 日時はすべてJST（+09:00）のオフセット付き文字列にする。
 ///   [WorkoutSession.date] は暦日をJSTの 00:00 として書き出す。
 ///   各 `createdAt` と [exportedAt] は、JSTの壁時計の値であること
 ///   （Android版は端末がJSTであることが前提）。
-/// - 出力順は、種目が `sortOrder`、セッションが `sessionId`、セットが `setId` の昇順。
-String buildExportJson({
+/// - 並び順は、種目が `sortOrder`、セッションが `sessionId`、セットが `setId` の昇順。
+Map<String, dynamic> buildExportMap({
   required List<ExerciseMaster> exercises,
   required List<WorkoutSession> sessions,
   required List<WorkoutSet> sets,
@@ -28,7 +51,7 @@ String buildExportJson({
     ..sort((a, b) => a.sessionId.compareTo(b.sessionId));
   final sortedSets = [...sets]..sort((a, b) => a.setId.compareTo(b.setId));
 
-  final data = <String, dynamic>{
+  return <String, dynamic>{
     'version': exportFormatVersion,
     'exportedAt': toJstIso(exportedAt),
     'exercises': [
@@ -64,6 +87,21 @@ String buildExportJson({
         },
     ],
   };
+}
+
+/// 3テーブルの全データを、インポート用の1つのJSON文字列にまとめる（形式は [buildExportMap]）。
+String buildExportJson({
+  required List<ExerciseMaster> exercises,
+  required List<WorkoutSession> sessions,
+  required List<WorkoutSet> sets,
+  required DateTime exportedAt,
+}) {
+  final data = buildExportMap(
+    exercises: exercises,
+    sessions: sessions,
+    sets: sets,
+    exportedAt: exportedAt,
+  );
   return const JsonEncoder.withIndent('  ').convert(data);
 }
 

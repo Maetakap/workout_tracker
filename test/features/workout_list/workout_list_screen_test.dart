@@ -5,7 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:workout_tracker/data/database/app_database.dart';
+import 'package:workout_tracker/data/providers.dart';
+import 'package:workout_tracker/data/repositories/interface/data_import_repository.dart';
+import 'package:workout_tracker/features/export/export_data.dart';
 import 'package:workout_tracker/features/export/export_notifier.dart';
+import 'package:workout_tracker/features/import/file_picker_service.dart';
+import 'package:workout_tracker/features/shared/platform_provider.dart';
 import 'package:workout_tracker/features/workout_list/workout_list_notifier.dart';
 import 'package:workout_tracker/features/workout_list/workout_list_screen.dart';
 import 'package:workout_tracker/features/workout_list/workout_list_state.dart';
@@ -233,6 +238,216 @@ void main() {
         await tester.pump();
       });
     });
+
+    group('インポートボタン（Web）', () {
+      String validFile() => buildExportJson(
+        exercises: [makeExercise(id: 1, name: 'ベンチプレス')],
+        sessions: [
+          makeSession(id: 1, date: DateTime(2026, 11, 12)),
+          makeSession(id: 2, date: DateTime(2026, 11, 13)),
+        ],
+        sets: [
+          makeSet(setId: 1, sessionId: 1, exerciseId: 1),
+          makeSet(setId: 2, sessionId: 2, exerciseId: 1),
+          makeSet(setId: 3, sessionId: 2, exerciseId: 1),
+        ],
+        exportedAt: DateTime(2026, 11, 13, 15, 30),
+      );
+
+      Future<void> pumpImport(
+        WidgetTester tester, {
+        required _FakeFilePicker picker,
+        required _FakeImportRepository repo,
+        bool isWeb = true,
+      }) {
+        return pumpListScreen(
+          tester,
+          state: const WorkoutListState(),
+          extraOverrides: [
+            isWebPlatformProvider.overrideWithValue(isWeb),
+            filePickerServiceProvider.overrideWithValue(picker),
+            dataImportRepositoryProvider.overrideWithValue(repo),
+          ],
+        );
+      }
+
+      Future<void> tapImport(WidgetTester tester) async {
+        await tester.tap(find.byTooltip('データをインポート'));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('12. Webではインポートボタンだけが出る', (tester) async {
+        await pumpImport(
+          tester,
+          picker: _FakeFilePicker(null),
+          repo: _FakeImportRepository(),
+        );
+
+        expect(find.byTooltip('データをインポート'), findsOneWidget);
+        expect(find.byTooltip('データをエクスポート'), findsNothing);
+      });
+
+      testWidgets('13. Web以外ではインポートボタンは出ない', (tester) async {
+        await pumpImport(
+          tester,
+          picker: _FakeFilePicker(null),
+          repo: _FakeImportRepository(),
+          isWeb: false,
+        );
+
+        expect(find.byTooltip('データをインポート'), findsNothing);
+        expect(find.byTooltip('データをエクスポート'), findsOneWidget);
+      });
+
+      testWidgets('14. 選んだファイルの要約を確認し、置き換えると取り込まれる', (tester) async {
+        final repo = _FakeImportRepository();
+        await pumpImport(
+          tester,
+          picker: _FakeFilePicker(
+            PickedFile(name: 'backup.json', content: validFile()),
+          ),
+          repo: repo,
+        );
+
+        await tapImport(tester);
+
+        expect(find.text('データを置き換えますか？'), findsOneWidget);
+        expect(find.textContaining('backup.json'), findsOneWidget);
+        expect(find.textContaining('記録 2件 / セット 3件'), findsOneWidget);
+        expect(find.textContaining('元に戻せません'), findsOneWidget);
+        expect(repo.calls, 0, reason: '確認前は取り込まない');
+
+        await tester.tap(find.text('置き換える'));
+        await tester.pumpAndSettle();
+
+        expect(repo.calls, 1);
+        expect((repo.lastPayload!['sessions'] as List), hasLength(2));
+        expect(find.textContaining('インポートしました'), findsOneWidget);
+        expect(find.textContaining('記録 7件'), findsOneWidget);
+      });
+
+      testWidgets('15. 確認でキャンセルすると、取り込まれない', (tester) async {
+        final repo = _FakeImportRepository();
+        await pumpImport(
+          tester,
+          picker: _FakeFilePicker(
+            PickedFile(name: 'backup.json', content: validFile()),
+          ),
+          repo: repo,
+        );
+
+        await tapImport(tester);
+        await tester.tap(find.text('キャンセル'));
+        await tester.pumpAndSettle();
+
+        expect(repo.calls, 0);
+        expect(find.textContaining('インポートしました'), findsNothing);
+      });
+
+      testWidgets('16. ファイル選択をキャンセルしたら、何も起きない', (tester) async {
+        final repo = _FakeImportRepository();
+        await pumpImport(tester, picker: _FakeFilePicker(null), repo: repo);
+
+        await tapImport(tester);
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(repo.calls, 0);
+      });
+
+      testWidgets('17. JSONでないファイルは、確認に進まずエラーを表示する', (tester) async {
+        final repo = _FakeImportRepository();
+        await pumpImport(
+          tester,
+          picker: _FakeFilePicker(
+            const PickedFile(name: 'a.json', content: '壊れている'),
+          ),
+          repo: repo,
+        );
+
+        await tapImport(tester);
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.textContaining('読み込めないファイルです'), findsOneWidget);
+        expect(find.textContaining('JSONとして読み込めません'), findsOneWidget);
+        expect(repo.calls, 0);
+      });
+
+      testWidgets('18. 未対応のバージョンのファイルは、取り込まれない', (tester) async {
+        final repo = _FakeImportRepository();
+        await pumpImport(
+          tester,
+          picker: _FakeFilePicker(
+            const PickedFile(
+              name: 'v2.json',
+              content:
+                  '{"version": 2, "exercises": [], "sessions": [], "sets": []}',
+            ),
+          ),
+          repo: repo,
+        );
+
+        await tapImport(tester);
+
+        expect(find.textContaining('version: 2'), findsOneWidget);
+        expect(repo.calls, 0);
+      });
+
+      testWidgets('19. ファイルを開けない場合は、その旨を表示する', (tester) async {
+        final repo = _FakeImportRepository();
+        await pumpImport(tester, picker: _FakeFilePicker.failing(), repo: repo);
+
+        await tapImport(tester);
+
+        expect(find.text('ファイルを開けませんでした'), findsOneWidget);
+        expect(repo.calls, 0);
+      });
+
+      testWidgets('20. 取り込みに失敗したら、失敗メッセージを表示する', (tester) async {
+        final repo = _FakeImportRepository(error: Exception('network'));
+        await pumpImport(
+          tester,
+          picker: _FakeFilePicker(
+            PickedFile(name: 'backup.json', content: validFile()),
+          ),
+          repo: repo,
+        );
+
+        await tapImport(tester);
+        await tester.tap(find.text('置き換える'));
+        await tester.pumpAndSettle();
+
+        expect(repo.calls, 1);
+        expect(find.textContaining('インポートに失敗しました'), findsOneWidget);
+        expect(find.textContaining('インポートしました'), findsNothing);
+      });
+
+      testWidgets('21. 取り込み中はボタンが無効になり、インジケーターが出る', (tester) async {
+        final gate = Completer<void>();
+        final repo = _FakeImportRepository(gate: gate);
+        await pumpImport(
+          tester,
+          picker: _FakeFilePicker(
+            PickedFile(name: 'backup.json', content: validFile()),
+          ),
+          repo: repo,
+        );
+
+        await tapImport(tester);
+        await tester.tap(find.text('置き換える'));
+        await tester.pump();
+        await tester.pump();
+
+        final button = tester.widget<IconButton>(find.byType(IconButton));
+        expect(button.onPressed, isNull);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+        gate.complete();
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('インポートしました'), findsOneWidget);
+      });
+    });
   });
 }
 
@@ -270,4 +485,38 @@ class _FakeWorkoutListNotifier extends WorkoutListNotifier {
 
   @override
   WorkoutListState build() => _initialState;
+}
+
+/// 選ばれたファイルを返すフェイク（null ならキャンセル）
+class _FakeFilePicker implements FilePickerService {
+  _FakeFilePicker(this._file) : _fails = false;
+
+  _FakeFilePicker.failing() : _file = null, _fails = true;
+
+  final PickedFile? _file;
+  final bool _fails;
+
+  @override
+  Future<PickedFile?> pickJsonFile() async {
+    if (_fails) throw Exception('cannot open');
+    return _file;
+  }
+}
+
+class _FakeImportRepository implements DataImportRepository {
+  _FakeImportRepository({this.error, this.gate});
+
+  final Object? error;
+  final Completer<void>? gate;
+  int calls = 0;
+  Map<String, dynamic>? lastPayload;
+
+  @override
+  Future<ImportCounts> replaceAll(Map<String, dynamic> payload) async {
+    calls++;
+    lastPayload = payload;
+    if (gate != null) await gate!.future;
+    if (error != null) throw error!;
+    return const ImportCounts(exercises: 3, sessions: 7, sets: 20);
+  }
 }

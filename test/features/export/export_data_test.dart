@@ -142,6 +142,52 @@ void main() {
     });
   });
 
+  group('buildExportMap / ExportData.toMap', () {
+    test('buildExportJson をデコードした結果と同じ内容になる', () {
+      final exercises = [
+        makeExercise(id: 2, sortOrder: 1),
+        makeExercise(id: 1),
+      ];
+      final sessions = [makeSession(id: 1, memo: 'メモ')];
+      final sets = [makeSet(id: 1, weightKg: 62.5)];
+      final exportedAt = DateTime(2026, 11, 13, 15, 30, 45);
+
+      final map = buildExportMap(
+        exercises: exercises,
+        sessions: sessions,
+        sets: sets,
+        exportedAt: exportedAt,
+      );
+      final json = buildExportJson(
+        exercises: exercises,
+        sessions: sessions,
+        sets: sets,
+        exportedAt: exportedAt,
+      );
+
+      expect(jsonDecode(json), map);
+    });
+
+    test('ExportData.toMap は buildExportMap と同じ', () {
+      final data = ExportData(
+        exportedAt: DateTime(2026, 11, 13, 15, 30, 45),
+        exercises: [makeExercise(id: 1)],
+        sessions: [makeSession(id: 1)],
+        sets: [makeSet(id: 1)],
+      );
+
+      expect(
+        data.toMap(),
+        buildExportMap(
+          exercises: data.exercises,
+          sessions: data.sessions,
+          sets: data.sets,
+          exportedAt: data.exportedAt,
+        ),
+      );
+    });
+  });
+
   group('buildExportFileName', () {
     test('日時がゼロ埋めされる', () {
       expect(
