@@ -81,10 +81,14 @@ http.Response noContent() => http.Response('', 204);
 /// 行のリストを返す。`single()` / `maybeSingle()` のリクエスト
 /// （Accept: application/vnd.pgrst.object+json）には、実物と同じく
 /// 1行ならオブジェクト、0行・複数行なら 406 (PGRST116) で応答する。
+///
+/// 一覧のリクエストは、実物と同じく `offset` / `limit` で切り出す。
+/// [maxRows] を指定すると、サーバー側の返却件数の上限を再現する。
 http.Response rowsResponse(
   RecordedRequest request,
-  List<Map<String, dynamic>> rows,
-) {
+  List<Map<String, dynamic>> rows, {
+  int? maxRows,
+}) {
   final accept = request.headers['accept'] ?? '';
   if (accept.contains('vnd.pgrst.object+json')) {
     if (rows.length == 1) return jsonResponse(rows.single);
@@ -95,7 +99,10 @@ http.Response rowsResponse(
       'message': 'JSON object requested, multiple (or no) rows returned',
     }, 406);
   }
-  return jsonResponse(rows);
+  final offset = int.parse(request.query('offset') ?? '0');
+  var limit = int.parse(request.query('limit') ?? '${rows.length}');
+  if (maxRows != null && maxRows < limit) limit = maxRows;
+  return jsonResponse(rows.skip(offset).take(limit).toList());
 }
 
 http.Response errorResponse({
