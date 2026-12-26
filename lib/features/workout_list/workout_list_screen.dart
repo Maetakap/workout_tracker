@@ -29,7 +29,7 @@ class WorkoutListScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('記録一覧'),
-        // Web: エクスポートは取得件数に上限があり欠落するため出さず、インポートだけ出す
+        // Web はインポート、それ以外はエクスポート
         actions: [if (isWeb) const _ImportButton() else const _ExportButton()],
       ),
       body: Column(
