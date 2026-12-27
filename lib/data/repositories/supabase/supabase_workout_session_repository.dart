@@ -3,6 +3,7 @@ import '../../../core/jst.dart';
 import '../../database/app_database.dart';
 import '../interface/set_input.dart';
 import '../interface/workout_session_repository.dart';
+import 'fetch_all_rows.dart';
 
 class SupabaseWorkoutSessionRepository implements WorkoutSessionRepository {
   final SupabaseClient _client;
@@ -21,10 +22,14 @@ class SupabaseWorkoutSessionRepository implements WorkoutSessionRepository {
 
   @override
   Future<List<WorkoutSession>> findAll() async {
-    final rows = await _client
-        .from('workout_sessions')
-        .select()
-        .order('date', ascending: false);
+    final rows = await fetchAllRows(
+      (from, to) => _client
+          .from('workout_sessions')
+          .select()
+          .order('date', ascending: false)
+          .order('sessionId', ascending: false)
+          .range(from, to),
+    );
     return rows.map(_fromMap).toList();
   }
 
