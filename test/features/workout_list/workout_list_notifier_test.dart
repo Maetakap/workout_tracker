@@ -1,19 +1,50 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:workout_tracker/core/jst.dart';
 import 'package:workout_tracker/data/database/app_database.dart';
 import 'package:workout_tracker/data/providers.dart';
 import 'package:workout_tracker/data/repositories/interface/exercise_master_repository.dart';
 import 'package:workout_tracker/data/repositories/interface/workout_session_repository.dart';
 import 'package:workout_tracker/data/repositories/interface/workout_set_repository.dart';
 import 'package:workout_tracker/features/workout_list/workout_list_notifier.dart';
+import 'package:workout_tracker/features/workout_list/workout_list_state.dart';
 
 import '../../helpers/notifier_test_helpers.dart';
 
-/// セッション用フェイクRepository
+/// 期間の絞り込みまで再現するセッション用フェイクRepository
 class FakeSessionRepo implements WorkoutSessionRepository {
   List<WorkoutSession> sessions = [];
+  Object? error;
+
+  /// 設定すると、次の1回の取得は完了するまで待つ
+  Completer<void>? gate;
+
+  final List<({DateTime? from, DateTime? to})> requests = [];
 
   @override
-  Future<List<WorkoutSession>> findAll() async => sessions;
+  Future<List<WorkoutSession>> findByDateRange({
+    DateTime? from,
+    DateTime? to,
+  }) async {
+    requests.add((from: from, to: to));
+    final waiting = gate;
+    gate = null;
+    if (waiting != null) await waiting.future;
+    if (error != null) throw error!;
+    return [
+      for (final s in sessions)
+        if ((from == null || !s.date.isBefore(from)) &&
+            (to == null || s.date.isBefore(to)))
+          s,
+    ];
+  }
+
+  @override
+  Future<List<DateTime>> findAllDates() async => [
+    for (final s in sessions) s.date,
+  ];
 
   @override
   noSuchMethod(Invocation invocation) =>
@@ -23,9 +54,20 @@ class FakeSessionRepo implements WorkoutSessionRepository {
 /// セット用フェイクRepository
 class FakeSetRepo implements WorkoutSetRepository {
   List<WorkoutSet> sets = [];
+  final List<List<int>> idRequests = [];
+  int findAllCalls = 0;
 
   @override
-  Future<List<WorkoutSet>> findAll() async => sets;
+  Future<List<WorkoutSet>> findAll() async {
+    findAllCalls++;
+    return sets;
+  }
+
+  @override
+  Future<List<WorkoutSet>> findBySessionIds(List<int> sessionIds) async {
+    idRequests.add(sessionIds);
+    return sets.where((s) => sessionIds.contains(s.sessionId)).toList();
+  }
 
   @override
   noSuchMethod(Invocation invocation) =>
@@ -45,11 +87,18 @@ class FakeExerciseRepo implements ExerciseMasterRepository {
 }
 
 void main() {
-  late FakeSessionRepo fakeSessionRepo;
-  late FakeSetRepo fakeSetRepo;
-  late FakeExerciseRepo fakeExerciseRepo;
+  late FakeSessionRepo sessionRepo;
+  late FakeSetRepo setRepo;
+  late FakeExerciseRepo exerciseRepo;
 
-  WorkoutSession session({required int id, required DateTime date}) {
+  final today = todayJst();
+
+  /// [n] ヶ月前の1日
+  DateTime monthsAgo(int n) => DateTime(today.year, today.month - n, 1);
+
+  int yyyyMM(DateTime d) => d.year * 100 + d.month;
+
+  WorkoutSession session(int id, DateTime date) {
     return WorkoutSession(
       sessionId: id,
       date: date,
@@ -59,11 +108,7 @@ void main() {
     );
   }
 
-  WorkoutSet set({
-    required int setId,
-    required int sessionId,
-    required int exerciseId,
-  }) {
+  WorkoutSet set(int setId, int sessionId, int exerciseId) {
     return WorkoutSet(
       setId: setId,
       sessionId: sessionId,
@@ -77,119 +122,193 @@ void main() {
   }
 
   setUp(() {
-    fakeSessionRepo = FakeSessionRepo();
-    fakeSetRepo = FakeSetRepo();
-    fakeExerciseRepo = FakeExerciseRepo();
+    sessionRepo = FakeSessionRepo();
+    setRepo = FakeSetRepo();
+    exerciseRepo = FakeExerciseRepo();
   });
 
-  /// フェイクRepositoryを使うcontainerを生成し、初回fetch完了を待つ
-  Future<dynamic> createAndSettle() async {
+  /// フェイクRepositoryを使うcontainerを生成し、初回の取得を待つ
+  Future<ProviderContainer> start() async {
     final container = createContainer(
       overrides: [
-        workoutSessionRepositoryProvider.overrideWithValue(fakeSessionRepo),
-        workoutSetRepositoryProvider.overrideWithValue(fakeSetRepo),
-        exerciseMasterRepositoryProvider.overrideWithValue(fakeExerciseRepo),
+        workoutSessionRepositoryProvider.overrideWithValue(sessionRepo),
+        workoutSetRepositoryProvider.overrideWithValue(setRepo),
+        exerciseMasterRepositoryProvider.overrideWithValue(exerciseRepo),
       ],
     );
-    // build()内の_fetchAllを完了させる
     container.read(workoutListProvider);
     await settle();
     return container;
   }
 
-  group('WorkoutListNotifier フィルター', () {
-    test('フィルターなしで全件表示される', () async {
-      fakeSessionRepo.sessions = [
-        session(id: 1, date: DateTime(2026, 6, 1)),
-        session(id: 2, date: DateTime(2026, 5, 1)),
-      ];
-      final container = await createAndSettle();
+  WorkoutListState stateOf(ProviderContainer c) => c.read(workoutListProvider);
 
-      expect(container.read(workoutListProvider).filteredSessions.length, 2);
+  List<int> shownIds(ProviderContainer c) => [
+    for (final s in stateOf(c).filteredSessions) s.sessionId,
+  ];
+
+  group('期間を指定した取得', () {
+    setUp(() {
+      sessionRepo.sessions = [
+        session(1, monthsAgo(0)),
+        session(2, monthsAgo(2)),
+        session(3, monthsAgo(5)),
+      ];
     });
 
-    test('月フィルターで該当月のみ表示される', () async {
-      fakeSessionRepo.sessions = [
-        session(id: 1, date: DateTime(2026, 6, 1)),
-        session(id: 2, date: DateTime(2026, 5, 1)),
-      ];
-      final container = await createAndSettle();
+    test('初期表示は直近3ヶ月だけを取得する', () async {
+      final c = await start();
 
-      container.read(workoutListProvider.notifier).setMonthFilter(202606);
-
-      final filtered = container.read(workoutListProvider).filteredSessions;
-      expect(filtered.length, 1);
-      expect(filtered.first.sessionId, 1);
+      expect(shownIds(c), [1, 2]);
+      expect(sessionRepo.requests.last.from, monthsAgo(2));
+      expect(sessionRepo.requests.last.to, isNull);
+      expect(stateOf(c).isLoading, isFalse);
     });
 
-    test('種目フィルターで該当種目を含むセッションのみ表示される', () async {
-      fakeSessionRepo.sessions = [
-        session(id: 1, date: DateTime(2026, 6, 1)),
-        session(id: 2, date: DateTime(2026, 6, 2)),
-      ];
-      fakeSetRepo.sets = [
-        set(setId: 1, sessionId: 1, exerciseId: 10),
-        set(setId: 2, sessionId: 2, exerciseId: 20),
-      ];
-      final container = await createAndSettle();
+    test('セットは表示するセッションの分だけを取得する', () async {
+      await start();
 
-      container.read(workoutListProvider.notifier).setExerciseFilter(10);
-
-      final filtered = container.read(workoutListProvider).filteredSessions;
-      expect(filtered.length, 1);
-      expect(filtered.first.sessionId, 1);
+      expect(setRepo.idRequests.last, [1, 2]);
+      expect(setRepo.findAllCalls, 0);
     });
 
-    test('月＋種目フィルターはAND条件で絞り込まれる', () async {
-      fakeSessionRepo.sessions = [
-        session(id: 1, date: DateTime(2026, 6, 1)), // 6月・種目10
-        session(id: 2, date: DateTime(2026, 5, 1)), // 5月・種目10
-        session(id: 3, date: DateTime(2026, 6, 2)), // 6月・種目20
-      ];
-      fakeSetRepo.sets = [
-        set(setId: 1, sessionId: 1, exerciseId: 10),
-        set(setId: 2, sessionId: 2, exerciseId: 10),
-        set(setId: 3, sessionId: 3, exerciseId: 20),
-      ];
-      final container = await createAndSettle();
+    test('月を指定すると、その月を取得する', () async {
+      final c = await start();
 
-      container.read(workoutListProvider.notifier)
-        ..setMonthFilter(202606)
-        ..setExerciseFilter(10);
+      c.read(workoutListProvider.notifier).setMonthFilter(yyyyMM(monthsAgo(5)));
+      await settle();
 
-      // 6月 かつ 種目10 → session1のみ
-      final filtered = container.read(workoutListProvider).filteredSessions;
-      expect(filtered.length, 1);
-      expect(filtered.first.sessionId, 1);
+      expect(shownIds(c), [3]);
+      expect(sessionRepo.requests.last.from, monthsAgo(5));
+      expect(sessionRepo.requests.last.to, monthsAgo(4));
+      expect(setRepo.idRequests.last, [3]);
     });
 
-    test('フィルター解除で全件に戻る', () async {
-      fakeSessionRepo.sessions = [
-        session(id: 1, date: DateTime(2026, 6, 1)),
-        session(id: 2, date: DateTime(2026, 5, 1)),
-      ];
-      final container = await createAndSettle();
+    test('全期間を指定すると、制限なしで全件取得する', () async {
+      final c = await start();
 
-      final notifier = container.read(workoutListProvider.notifier);
-      notifier.setMonthFilter(202606);
-      expect(container.read(workoutListProvider).filteredSessions.length, 1);
+      c.read(workoutListProvider.notifier).setShowAll();
+      await settle();
+
+      expect(shownIds(c), [1, 2, 3]);
+      expect(sessionRepo.requests.last.from, isNull);
+      expect(sessionRepo.requests.last.to, isNull);
+      expect(setRepo.findAllCalls, 1);
+      expect(stateOf(c).showAll, isTrue);
+    });
+
+    test('月の指定を解除すると、直近3ヶ月に戻る', () async {
+      final c = await start();
+      final notifier = c.read(workoutListProvider.notifier);
+      notifier.setShowAll();
+      await settle();
 
       notifier.setMonthFilter(null);
-      expect(container.read(workoutListProvider).filteredSessions.length, 2);
+      await settle();
+
+      expect(shownIds(c), [1, 2]);
+      expect(stateOf(c).showAll, isFalse);
+      expect(stateOf(c).selectedMonth, isNull);
     });
 
-    test('availableMonthsは月一覧を新しい順・重複なしで返す', () async {
-      fakeSessionRepo.sessions = [
-        session(id: 1, date: DateTime(2026, 6, 1)),
-        session(id: 2, date: DateTime(2026, 5, 1)),
-        session(id: 3, date: DateTime(2026, 6, 15)),
-      ];
-      final container = await createAndSettle();
+    test('月の選択肢は、表示していない月も含み、新しい順で重複しない', () async {
+      sessionRepo.sessions.add(session(4, monthsAgo(5)));
+      final c = await start();
 
-      expect(container.read(workoutListProvider).availableMonths, [
-        202606,
-        202605,
+      expect(stateOf(c).availableMonths, [
+        yyyyMM(monthsAgo(0)),
+        yyyyMM(monthsAgo(2)),
+        yyyyMM(monthsAgo(5)),
       ]);
+    });
+  });
+
+  group('種目フィルター', () {
+    setUp(() {
+      sessionRepo.sessions = [
+        session(1, monthsAgo(0)),
+        session(2, monthsAgo(1)),
+        session(3, monthsAgo(5)),
+      ];
+      setRepo.sets = [set(1, 1, 10), set(2, 2, 20), set(3, 3, 10)];
+    });
+
+    test('表示中の期間の中で絞り込む', () async {
+      final c = await start();
+
+      c.read(workoutListProvider.notifier).setExerciseFilter(10);
+
+      expect(shownIds(c), [1]);
+    });
+
+    test('全期間にすると、古い記録も絞り込みの対象になる', () async {
+      final c = await start();
+      final notifier = c.read(workoutListProvider.notifier);
+      notifier.setExerciseFilter(10);
+
+      notifier.setShowAll();
+      await settle();
+
+      expect(shownIds(c), [1, 3]);
+    });
+
+    test('月と種目はAND条件', () async {
+      final c = await start();
+      final notifier = c.read(workoutListProvider.notifier);
+      notifier.setExerciseFilter(20);
+
+      notifier.setMonthFilter(yyyyMM(monthsAgo(1)));
+      await settle();
+      expect(shownIds(c), [2]);
+
+      notifier.setMonthFilter(yyyyMM(monthsAgo(5)));
+      await settle();
+      expect(shownIds(c), isEmpty);
+    });
+  });
+
+  group('失敗と競合', () {
+    setUp(() {
+      sessionRepo.sessions = [
+        session(1, monthsAgo(0)),
+        session(2, monthsAgo(5)),
+      ];
+    });
+
+    test('取得に失敗したら hasError になり、読み込み中は解除される', () async {
+      sessionRepo.error = Exception('network');
+
+      final c = await start();
+
+      expect(stateOf(c).hasError, isTrue);
+      expect(stateOf(c).isLoading, isFalse);
+    });
+
+    test('再読み込みで復帰できる', () async {
+      sessionRepo.error = Exception('network');
+      final c = await start();
+
+      sessionRepo.error = null;
+      await c.read(workoutListProvider.notifier).reload();
+
+      expect(stateOf(c).hasError, isFalse);
+      expect(shownIds(c), [1]);
+    });
+
+    test('後から届いた古い期間の結果は使わない', () async {
+      final gate = Completer<void>();
+      sessionRepo.gate = gate;
+      final c = await start(); // 初回（直近3ヶ月）は待ち状態
+
+      c.read(workoutListProvider.notifier).setShowAll();
+      await settle();
+      expect(shownIds(c), [1, 2]);
+
+      gate.complete();
+      await settle();
+
+      expect(shownIds(c), [1, 2]);
+      expect(stateOf(c).showAll, isTrue);
     });
   });
 }

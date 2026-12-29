@@ -131,7 +131,7 @@ void main() {
 
       await pumpListScreen(tester, state: state);
 
-      expect(find.text('全期間'), findsOneWidget);
+      expect(find.text('直近3ヶ月'), findsOneWidget);
       expect(find.text('すべての種目'), findsOneWidget);
     });
 
@@ -154,11 +154,31 @@ void main() {
       await pumpListScreen(tester, state: state);
 
       // 月フィルターのドロップダウンをタップ
-      await tester.tap(find.text('全期間'));
+      await tester.tap(find.text('直近3ヶ月'));
       await tester.pumpAndSettle();
 
-      // 2026年06月の選択肢が表示される
+      // 全期間と2026年06月の選択肢が表示される
+      expect(find.text('全期間'), findsWidgets);
       expect(find.text('2026年06月'), findsWidgets);
+    });
+
+    testWidgets('22. 取得に失敗したら、エラーと再読み込みが出る', (tester) async {
+      await pumpListScreen(
+        tester,
+        state: const WorkoutListState(hasError: true),
+      );
+
+      expect(find.text('読み込みに失敗しました'), findsOneWidget);
+      expect(find.text('再読み込み'), findsOneWidget);
+    });
+
+    testWidgets('23. 期間内に記録がないときは、その旨を表示する', (tester) async {
+      await pumpListScreen(
+        tester,
+        state: WorkoutListState(sessionDates: [DateTime(2026, 1, 1)]),
+      );
+
+      expect(find.text('この期間の記録はありません'), findsOneWidget);
     });
 
     group('エクスポートボタン', () {
