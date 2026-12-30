@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../data/providers.dart';
 import '../shared/one_rm_provider.dart';
 import '../shared/set_input_builder.dart';
@@ -108,6 +109,8 @@ class WorkoutInputNotifier extends Notifier<WorkoutInputState>
         sets: buildSetInputs(state.exerciseCards),
       );
 
+      // 保存した記録が一覧で見えるように、期間と種目の選択は初期状態に戻す
+      ref.invalidate(workoutListSelectionProvider);
       ref.invalidate(workoutListProvider);
       ref.invalidate(exerciseOneRmProvider);
       state = WorkoutInputState();

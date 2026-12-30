@@ -243,8 +243,12 @@ class _ExerciseFilterDropdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 読み込み中などで一覧に無い種目は未選択で表示する（無い値を渡すとエラーになる）
+    final value = exercises.any((e) => e.exerciseId == selectedExerciseId)
+        ? selectedExerciseId
+        : null;
     return DropdownButtonFormField<int?>(
-      initialValue: selectedExerciseId,
+      initialValue: value,
       isExpanded: true,
       isDense: true,
       decoration: const InputDecoration(

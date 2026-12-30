@@ -225,6 +225,15 @@ void main() {
 
   group('種目フィルター', () {
     setUp(() {
+      exerciseRepo.exercises = [
+        for (final id in [10, 20])
+          ExerciseMaster(
+            exerciseId: id,
+            name: '種目$id',
+            sortOrder: id,
+            createdAt: DateTime(2026, 1, 1),
+          ),
+      ];
       sessionRepo.sessions = [
         session(1, monthsAgo(0)),
         session(2, monthsAgo(1)),
