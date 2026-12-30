@@ -106,17 +106,21 @@ void main() {
   });
 
   testWidgets('B 選択中の種目を削除する', (tester) async {
+    final errors = <String>[];
+    final original = FlutterError.onError;
     final c = await open(tester);
     c.read(workoutListProvider.notifier).setExerciseFilter(10);
     await tester.pumpAndSettle();
+    FlutterError.onError = (d) => errors.add(short(d.exception));
     er.exercises = [ex(20, 'スクワット')];
     c.invalidate(exerciseMasterProvider);
-    await tester.pumpAndSettle();
-    final e1 = tester.takeException();
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    FlutterError.onError = original;
     report(
-      'B 表示=${shown(tester, 1)} '
-      'state=${c.read(workoutListProvider).selectedExerciseId} '
-      '例外=${short(e1)}',
+      'B state=${c.read(workoutListProvider).selectedExerciseId} '
+      '例外数=${errors.length} 最初=${errors.isEmpty ? '-' : errors.first}',
     );
   });
 
