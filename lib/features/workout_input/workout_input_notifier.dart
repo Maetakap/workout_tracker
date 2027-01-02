@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/jst.dart';
 import '../../data/providers.dart';
 import '../shared/one_rm_provider.dart';
 import '../shared/set_input_builder.dart';
 import '../shared/workout_form_notifier.dart';
+import '../workout_list/list_period.dart';
 import '../workout_list/workout_list_notifier.dart';
 import 'workout_input_state.dart';
 
@@ -101,13 +104,22 @@ class WorkoutInputNotifier extends Notifier<WorkoutInputState>
     try {
       final sessionRepo = ref.read(workoutSessionRepositoryProvider);
 
+      final date = state.date;
+
       await sessionRepo.createSessionWithSets(
-        date: state.date,
+        date: date,
         focusLevel: state.focusLevel!,
         memo: state.memo.isEmpty ? null : state.memo,
         sets: buildSetInputs(state.exerciseCards),
       );
 
+      // 保存した記録が一覧で見えるように選択を切り替える
+      // （直近分より前の日付なら、その月を選ぶ。種目の絞り込みは解除する）
+      ref.read(workoutListSelectionProvider.notifier).state = (
+        month: monthToShow(date: date, today: todayJst()),
+        showAll: false,
+        exerciseId: null,
+      );
       ref.invalidate(workoutListProvider);
       ref.invalidate(exerciseOneRmProvider);
       state = WorkoutInputState();

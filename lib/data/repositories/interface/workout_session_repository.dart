@@ -3,6 +3,13 @@ import 'set_input.dart';
 
 abstract interface class WorkoutSessionRepository {
   Future<List<WorkoutSession>> findAll();
+
+  /// 日付が [from] 以上・[to] 未満のセッションを新しい順で返す（null は制限なし）
+  Future<List<WorkoutSession>> findByDateRange({DateTime? from, DateTime? to});
+
+  /// 全セッションの日付（期間の選択肢を作る用）
+  Future<List<DateTime>> findAllDates();
+
   Future<WorkoutSession?> findById(int sessionId);
 
   Future<int> insert({

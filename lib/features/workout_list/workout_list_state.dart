@@ -9,6 +9,15 @@ class WorkoutListState {
   final int? selectedExerciseId;
   final bool isLoading;
 
+  /// 全期間を表示する（false で [selectedMonth] もなければ直近分を表示）
+  final bool showAll;
+
+  /// 全セッションの日付（期間の選択肢用）。未取得なら null
+  final List<DateTime>? sessionDates;
+
+  /// 取得に失敗した
+  final bool hasError;
+
   const WorkoutListState({
     this.sessions = const [],
     this.sets = const [],
@@ -16,6 +25,9 @@ class WorkoutListState {
     this.selectedMonth,
     this.selectedExerciseId,
     this.isLoading = false,
+    this.showAll = false,
+    this.sessionDates,
+    this.hasError = false,
   });
 
   /// セッションに紐づく種目ごとの（種目名, 合計ボリューム）一覧を返す（表示用）
@@ -65,13 +77,15 @@ class WorkoutListState {
     }).toList();
   }
 
-  /// 月フィルター用の選択肢（セッションから生成）
+  /// 月フィルター用の選択肢（全期間の日付から生成）
   List<int> get availableMonths {
-    return sessions
-        .map((s) => s.date.year * 100 + s.date.month)
-        .toSet()
-        .toList()
-      ..sort((a, b) => b.compareTo(a));
+    final dates = sessionDates ?? sessions.map((s) => s.date);
+    final months = {
+      for (final d in dates) d.year * 100 + d.month,
+      // 選択中の月は、記録がなくなっても選択肢に残す
+      ?selectedMonth,
+    };
+    return months.toList()..sort((a, b) => b.compareTo(a));
   }
 
   WorkoutListState copyWith({
@@ -81,6 +95,9 @@ class WorkoutListState {
     int? selectedMonth,
     int? selectedExerciseId,
     bool? isLoading,
+    bool? showAll,
+    List<DateTime>? sessionDates,
+    bool? hasError,
     bool clearMonth = false,
     bool clearExercise = false,
   }) {
@@ -93,6 +110,9 @@ class WorkoutListState {
           ? null
           : selectedExerciseId ?? this.selectedExerciseId,
       isLoading: isLoading ?? this.isLoading,
+      showAll: showAll ?? this.showAll,
+      sessionDates: sessionDates ?? this.sessionDates,
+      hasError: hasError ?? this.hasError,
     );
   }
 }

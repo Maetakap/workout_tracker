@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+
 import '../../database/app_database.dart';
 import '../interface/set_input.dart';
 import '../interface/workout_session_repository.dart';
@@ -13,6 +14,24 @@ class DriftWorkoutSessionRepository implements WorkoutSessionRepository {
     return (_db.select(
       _db.workoutSessions,
     )..orderBy([(t) => OrderingTerm.desc(t.date)])).get();
+  }
+
+  @override
+  Future<List<WorkoutSession>> findByDateRange({DateTime? from, DateTime? to}) {
+    final query = _db.select(_db.workoutSessions)
+      ..orderBy([(t) => OrderingTerm.desc(t.date)]);
+    if (from != null) {
+      query.where((t) => t.date.isBiggerOrEqualValue(from));
+    }
+    if (to != null) {
+      query.where((t) => t.date.isSmallerThanValue(to));
+    }
+    return query.get();
+  }
+
+  @override
+  Future<List<DateTime>> findAllDates() async {
+    return [for (final s in await findAll()) s.date];
   }
 
   @override

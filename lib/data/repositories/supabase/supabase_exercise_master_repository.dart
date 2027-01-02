@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/jst.dart';
 import '../../database/app_database.dart';
 import '../interface/exercise_master_repository.dart';
+import 'fetch_all_rows.dart';
 
 class SupabaseExerciseMasterRepository implements ExerciseMasterRepository {
   final SupabaseClient _client;
@@ -20,10 +21,14 @@ class SupabaseExerciseMasterRepository implements ExerciseMasterRepository {
 
   @override
   Future<List<ExerciseMaster>> findAll() async {
-    final rows = await _client
-        .from('exercise_masters')
-        .select()
-        .order('sortOrder', ascending: true);
+    final rows = await fetchAllRows(
+      (from, to) => _client
+          .from('exercise_masters')
+          .select()
+          .order('sortOrder', ascending: true)
+          .order('exerciseId', ascending: true)
+          .range(from, to),
+    );
     return rows.map((r) => _fromMap(r)).toList();
   }
 
