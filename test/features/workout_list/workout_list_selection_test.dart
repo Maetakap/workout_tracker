@@ -141,6 +141,29 @@ void main() {
     expect(shownValue(tester, 1), isNull);
   });
 
+  testWidgets('直近より前の日付で保存すると、その月が選ばれて表示される', (tester) async {
+    final c = await open(tester);
+    c.read(workoutListProvider.notifier).setExerciseFilter(20);
+    await tester.pumpAndSettle();
+
+    final input = c.read(workoutInputProvider.notifier);
+    input.setDate(oldMonth);
+    input.setExerciseId(0, 10);
+    input.updateWeight(0, 0, 60);
+    input.updateReps(0, 0, 10);
+    input.updateRir(0, 0, 2);
+    input.setFocusLevel(3);
+    await input.saveSession();
+    await tester.pumpAndSettle();
+
+    final state = c.read(workoutListProvider);
+    expect(state.selectedMonth, oldYyyyMM);
+    expect(state.selectedExerciseId, isNull);
+    expect(state.filteredSessions.map((s) => s.sessionId), [2]);
+    expect(shownValue(tester, 0), oldYyyyMM);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('新しい記録を保存すると、選択は初期状態に戻る', (tester) async {
     final c = await open(tester);
     final notifier = c.read(workoutListProvider.notifier);

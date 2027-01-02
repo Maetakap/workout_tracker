@@ -2,6 +2,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:workout_tracker/features/workout_list/list_period.dart';
 
 void main() {
+  group('monthToShow', () {
+    final today = DateTime(2027, 1, 5);
+
+    test('直近3ヶ月に含まれる日付は、月を指定しない', () {
+      expect(monthToShow(date: today, today: today), isNull);
+      expect(monthToShow(date: DateTime(2026, 11, 1), today: today), isNull);
+    });
+
+    test('直近3ヶ月より前の日付は、その月を返す', () {
+      expect(monthToShow(date: DateTime(2026, 10, 31), today: today), 202610);
+      expect(monthToShow(date: DateTime(2025, 1, 15), today: today), 202501);
+    });
+  });
+
   group('periodRange', () {
     test('指定がなければ、今月を含む直近3ヶ月', () {
       final range = periodRange(today: DateTime(2026, 12, 28));

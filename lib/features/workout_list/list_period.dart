@@ -25,3 +25,10 @@ DateRange periodRange({
     to: null,
   );
 }
+
+/// 日付が [date] の記録を表示するために選ぶ月（yyyyMM）。
+/// 直近分に含まれる場合は null（指定なし）。
+int? monthToShow({required DateTime date, required DateTime today}) {
+  final recentFrom = periodRange(today: today).from!;
+  return date.isBefore(recentFrom) ? date.year * 100 + date.month : null;
+}
