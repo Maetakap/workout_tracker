@@ -14,6 +14,7 @@ import '../shared/one_rm_provider.dart';
 import '../shared/platform_provider.dart';
 import '../shared/swipeable_list_item.dart';
 import '../shared/workout_math.dart';
+import 'list_period.dart';
 import 'workout_list_notifier.dart';
 
 class WorkoutListScreen extends ConsumerWidget {
@@ -43,7 +44,9 @@ class WorkoutListScreen extends ConsumerWidget {
                   child: _MonthFilterDropdown(
                     availableMonths: state.availableMonths,
                     selectedMonth: state.selectedMonth,
+                    showAll: state.showAll,
                     onChanged: notifier.setMonthFilter,
+                    onShowAll: notifier.setShowAll,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -61,8 +64,16 @@ class WorkoutListScreen extends ConsumerWidget {
           Expanded(
             child: state.isLoading
                 ? const Center(child: CircularProgressIndicator())
+                : state.hasError
+                ? _LoadError(onRetry: notifier.reload)
                 : sessions.isEmpty
-                ? const Center(child: Text('記録がありません'))
+                ? Center(
+                    child: Text(
+                      state.availableMonths.isEmpty
+                          ? '記録がありません'
+                          : 'この期間の記録はありません',
+                    ),
+                  )
                 : ListView.separated(
                     itemCount: sessions.length,
                     separatorBuilder: (_, _) => const Divider(height: 1),
@@ -153,21 +164,51 @@ class WorkoutListScreen extends ConsumerWidget {
   }
 }
 
+class _LoadError extends StatelessWidget {
+  const _LoadError({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('読み込みに失敗しました'),
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: onRetry, child: const Text('再読み込み')),
+        ],
+      ),
+    );
+  }
+}
+
 class _MonthFilterDropdown extends StatelessWidget {
+  /// 「全期間」を表す選択肢の値（yyyyMM と重ならない値）
+  static const _allPeriods = 0;
+
   final List<int> availableMonths;
   final int? selectedMonth;
+  final bool showAll;
   final ValueChanged<int?> onChanged;
+  final VoidCallback onShowAll;
 
   const _MonthFilterDropdown({
     required this.availableMonths,
     required this.selectedMonth,
+    required this.showAll,
     required this.onChanged,
+    required this.onShowAll,
   });
 
   @override
   Widget build(BuildContext context) {
+    final value = showAll ? _allPeriods : selectedMonth;
     return DropdownButtonFormField<int?>(
-      initialValue: selectedMonth,
+      // 一覧が作り直されたときに、表示も追従させる
+      key: ValueKey(value),
+      initialValue: value,
       isExpanded: true,
       isDense: true,
       decoration: const InputDecoration(
@@ -175,7 +216,8 @@ class _MonthFilterDropdown extends StatelessWidget {
         contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       ),
       items: [
-        const DropdownMenuItem(value: null, child: Text('全期間')),
+        const DropdownMenuItem(value: null, child: Text('直近$recentMonthsヶ月')),
+        const DropdownMenuItem(value: _allPeriods, child: Text('全期間')),
         ...availableMonths.map(
           (m) => DropdownMenuItem(
             value: m,
@@ -183,7 +225,7 @@ class _MonthFilterDropdown extends StatelessWidget {
           ),
         ),
       ],
-      onChanged: onChanged,
+      onChanged: (v) => v == _allPeriods ? onShowAll() : onChanged(v),
     );
   }
 }
@@ -201,8 +243,12 @@ class _ExerciseFilterDropdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 読み込み中などで一覧に無い種目は未選択で表示する（無い値を渡すとエラーになる）
+    final value = exercises.any((e) => e.exerciseId == selectedExerciseId)
+        ? selectedExerciseId
+        : null;
     return DropdownButtonFormField<int?>(
-      initialValue: selectedExerciseId,
+      initialValue: value,
       isExpanded: true,
       isDense: true,
       decoration: const InputDecoration(
